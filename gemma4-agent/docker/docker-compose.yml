@@ -1,0 +1,63 @@
+services:
+  vllm:
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:v0.11.0}
+    entrypoint: ["/opt/vllm-entrypoint.sh"]
+    environment:
+      MODEL_NAME: ${MODEL_NAME:?}
+      ENABLE_MTP: ${ENABLE_MTP:-false}
+      SPEC_ASSISTANT_MODEL: ${SPEC_ASSISTANT_MODEL:-}
+      NUM_SPECULATIVE_TOKENS: ${NUM_SPECULATIVE_TOKENS:-4}
+      GPU_MEMORY_UTILIZATION: ${GPU_MEMORY_UTILIZATION:-0.90}
+      MAX_MODEL_LEN: ${MAX_MODEL_LEN:-8192}
+      KV_CACHE_DTYPE: ${KV_CACHE_DTYPE:-auto}
+      TENSOR_PARALLEL_SIZE: ${TENSOR_PARALLEL_SIZE:-1}
+      LLM_LOG_LEVEL: ${LLM_LOG_LEVEL:-info}
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - ${MODELS_DIR:?}:/models:ro
+      - ./vllm-entrypoint.sh:/opt/vllm-entrypoint.sh:ro
+      - vllm-cache:/root/.cache/huggingface
+    ports:
+      - "${VLLM_PORT:-8000}:8000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    shm_size: "16gb"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 300s
+    restart: unless-stopped
+
+  agent:
+    build:
+      context: ..
+      dockerfile: docker/agent.Dockerfile
+    environment:
+      VLLM_BASE_URL: http://vllm:8000/v1
+      VLLM_MODEL_NAME: ${MODEL_NAME:?}
+      MEMORY_ROOT: /data/memory
+      RECENT_TURNS: ${RECENT_TURNS:-6}
+      HISTORY_BUDGET_CHARS: ${HISTORY_BUDGET_CHARS:-4000}
+      MAX_OUTPUT_CHARS: ${MAX_OUTPUT_CHARS:-3000}
+      REMINDER_EVERY_N_TURNS: ${REMINDER_EVERY_N_TURNS:-3}
+      MAX_REACT_STEPS: ${MAX_REACT_STEPS:-8}
+      ALLOW_SKILL_CREATION: ${ALLOW_SKILL_CREATION:-true}
+    volumes:
+      - agent-memory:/data/memory
+    ports:
+      - "${AGENT_PORT:-8080}:8080"
+    depends_on:
+      vllm:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  vllm-cache:
+  agent-memory:

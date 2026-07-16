@@ -1,0 +1,6 @@
+docker/.env
+**/__pycache__/
+*.pyc
+memory/
+agent/skills/dynamic/
+.pytest_cache/
